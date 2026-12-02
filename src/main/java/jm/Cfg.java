@@ -22,6 +22,9 @@ public final class Cfg {
     public static final int[] RADII = {3, 5, 8};
     public static final int[] CELL = {8, 6, 5};
 
+    public static final int[] MOBMAX = {0, 4, 8, 16, 32};
+    public static final int[] MOBSIZE = {6, 8, 10, 12, 14};
+    public static int mobMax = 2, mobSize = 1;
     public static int type = 0, shape = 0, corner = 1, size = 1, zoom = 0, quality = 1, radius = 1;
     public static boolean mini = true, mobs = true, markers = true, beacons = true, scan = true, coords = true, labels = true;
 
@@ -40,6 +43,8 @@ public final class Cfg {
             zoom = gi(p, "zoom2", zoom, 3);
             quality = gi(p, "quality", quality, 2);
             radius = gi(p, "radius", radius, 2);
+            mobMax = gi(p, "mobmax", mobMax, 4);
+            mobSize = gi(p, "mobsize", mobSize, 4);
             mini = gb(p, "mini", mini);
             mobs = gb(p, "mobs", mobs);
             markers = gb(p, "markers", markers);
@@ -63,6 +68,8 @@ public final class Cfg {
             p.setProperty("zoom2", "" + zoom);
             p.setProperty("quality", "" + quality);
             p.setProperty("radius", "" + radius);
+            p.setProperty("mobmax", "" + mobMax);
+            p.setProperty("mobsize", "" + mobSize);
             p.setProperty("mini", "" + mini);
             p.setProperty("mobs", "" + mobs);
             p.setProperty("markers", "" + markers);
