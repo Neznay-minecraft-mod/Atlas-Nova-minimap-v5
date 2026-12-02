@@ -437,7 +437,7 @@ public final class Data {
 
     // ---------- сохранение / загрузка ----------
     static Path fileMap(String d) {
-        return Cfg.DIR.resolve("map_" + safe(world) + "_" + safe(d) + ".bin");
+        return Cfg.DIR.resolve("map2_" + safe(world) + "_" + safe(d) + ".bin");
     }
 
     static Path fileMeta() {
@@ -468,8 +468,8 @@ public final class Data {
     static void writeDim(String w, String d, Map<Long, Tile> m) {
         try {
             Files.createDirectories(Cfg.DIR);
-            Path f = Cfg.DIR.resolve("map_" + safe(w) + "_" + safe(d) + ".bin");
-            Path tmp = Cfg.DIR.resolve("map_" + safe(w) + "_" + safe(d) + ".tmp");
+            Path f = Cfg.DIR.resolve("map2_" + safe(w) + "_" + safe(d) + ".bin");
+            Path tmp = Cfg.DIR.resolve("map2_" + safe(w) + "_" + safe(d) + ".tmp");
             try (DataOutputStream out = new DataOutputStream(new GZIPOutputStream(Files.newOutputStream(tmp), 65536))) {
                 out.writeInt(m.size());
                 for (Map.Entry<Long, Tile> e : m.entrySet()) {
