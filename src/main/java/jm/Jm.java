@@ -33,6 +33,7 @@ public class Jm implements ClientModInitializer {
 
     public static final List<MobPt> mobs = new ArrayList<>();
     static boolean greeted, under, nether, enterWas;
+    static int underCnt;
     static int tick, ringR = -1, scanIdx, nearIdx;
     static final List<int[]> ring = new ArrayList<>();
     static final List<int[]> near = new ArrayList<>();
@@ -40,6 +41,7 @@ public class Jm implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         Cfg.load();
+        WorldGfx.init();
         KeyMapping.Category cat = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("jmlite", "main"));
         openKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.jmlite.open", InputConstants.Type.KEYSYM, InputConstants.KEY_J, cat));
         miniKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.jmlite.mini", InputConstants.Type.KEYSYM, InputConstants.KEY_K, cat));
@@ -120,8 +122,16 @@ public class Jm implements ClientModInitializer {
         String dn = dimName(mc);
         nether = dn.contains("nether");
         int hm = mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING, (int) Math.floor(mc.player.getX()), (int) Math.floor(mc.player.getZ()));
-        under = nether || (mc.player.getY() < hm - 4 && !mc.level.canSeeSky(mc.player.blockPosition()));
-        Data.enter(worldKey(mc), dn, under ? "#c" + Math.floorDiv((int) Math.floor(mc.player.getY()) + 64, 150) : "");
+        boolean sky = mc.level.canSeeSky(mc.player.blockPosition());
+        if (nether) {
+            under = true;
+        } else {
+            if (mc.player.getY() < hm - 6 && !sky) underCnt = Math.min(30, underCnt + 1);
+            else if (mc.player.getY() >= hm - 2 || sky) underCnt = Math.max(-30, underCnt - 1);
+            if (underCnt >= 20) under = true;
+            else if (underCnt <= -20) under = false;
+        }
+        Data.enter(worldKey(mc), dn, under ? "#c" + Math.floorDiv((int) Math.floor(mc.player.getY()) + 64, 40) : "");
 
         if (Cfg.scan) scanNext(mc);
         if (tick % 10 == 0) updateMobs(mc);
@@ -173,10 +183,12 @@ public class Jm implements ClientModInitializer {
 
     static void updateMobs(Minecraft mc) {
         mobs.clear();
-        if (!Cfg.mobs) return;
+        int max = Cfg.MOBMAX[Cfg.mobMax];
+        if (!Cfg.mobs || max <= 0) return;
         double px = mc.player.getX(), py = mc.player.getY(), pz = mc.player.getZ();
         double r = 96;
-        List<Mob> l = mc.level.getEntitiesOfClass(Mob.class, new AABB(px - r, py - 48, pz - r, px + r, py + 48, pz + r));
+        List<Mob> l = new ArrayList<>(mc.level.getEntitiesOfClass(Mob.class, new AABB(px - r, py - 48, pz - r, px + r, py + 48, pz + r)));
+        l.sort(Comparator.comparingDouble(m -> (m.getX() - px) * (m.getX() - px) + (m.getZ() - pz) * (m.getZ() - pz)));
         for (Mob m : l) {
             MobPt o = new MobPt();
             o.x = m.getX();
@@ -184,7 +196,7 @@ public class Jm implements ClientModInitializer {
             o.hostile = m.getType().getCategory() == MobCategory.MONSTER;
             o.type = BuiltInRegistries.ENTITY_TYPE.getKey(m.getType()).getPath();
             mobs.add(o);
-            if (mobs.size() >= 120) break;
+            if (mobs.size() >= max) break;
         }
     }
 
