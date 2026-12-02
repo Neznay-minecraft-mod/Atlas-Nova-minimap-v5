@@ -109,6 +109,129 @@ public final class UI {
     //                 HUD: миникарта + маяки меток в мире
     // =====================================================================
     static final Fx.MapTex miniTex = new Fx.MapTex();
+
+    // ---------- головы мобов (из текстур игры) ----------
+    static final java.util.Map<String, Fx.MapTex> HEADTEX = new java.util.HashMap<>();
+
+    static void head(GuiGraphicsExtractor g, String type, int cx, int cy, boolean hostile, int size) {
+        int hs = size / 2;
+        g.fill(cx - hs - 1, cy - hs - 1, cx + hs + 1, cy + hs + 1, hostile ? 0xFFFF3030 : 0xFF40E040);
+        int[] px = Data.headOf(type);
+        if (px == null) {
+            g.fill(cx - hs, cy - hs, cx + hs, cy + hs, 0xFF000000 | (type.hashCode() & 0x7F7F7F) | 0x303030);
+            return;
+        }
+        Fx.MapTex tex = HEADTEX.get(type);
+        if (tex == null) {
+            tex = new Fx.MapTex();
+            tex.set(px, 8, 8);
+            HEADTEX.put(type, tex);
+        }
+        tex.draw(g, cx - hs, cy - hs, hs * 2, hs * 2);
+    }
+
+    // ---------- гладкие линейные иконки кнопок (рисуются в высоком разрешении, как в JourneyMap) ----------
+    static final Fx.MapTex[] ICONTEX = new Fx.MapTex[13];
+
+    static Fx.MapTex icon(int i) {
+        if (ICONTEX[i] == null) {
+            java.awt.image.BufferedImage im = new java.awt.image.BufferedImage(64, 64, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            java.awt.Graphics2D g = im.createGraphics();
+            g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setRenderingHint(java.awt.RenderingHints.KEY_STROKE_CONTROL, java.awt.RenderingHints.VALUE_STROKE_PURE);
+            g.setColor(i == 2 ? new java.awt.Color(0xFF5555) : java.awt.Color.WHITE);
+            g.setStroke(new java.awt.BasicStroke(4.5f, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
+            glyph(g, i);
+            g.dispose();
+            int[] px = im.getRGB(0, 0, 64, 64, null, 0, 64);
+            Fx.MapTex t = new Fx.MapTex();
+            t.set(px, 64, 64);
+            ICONTEX[i] = t;
+        }
+        return ICONTEX[i];
+    }
+
+    static void glyph(java.awt.Graphics2D g, int i) {
+        switch (i) {
+            case 0: // настройки
+                g.drawOval(18, 18, 28, 28);
+                g.fillOval(27, 27, 10, 10);
+                for (int k = 0; k < 8; k++) {
+                    double a = Math.PI / 4 * k;
+                    g.drawLine((int) (32 + Math.cos(a) * 18), (int) (32 + Math.sin(a) * 18), (int) (32 + Math.cos(a) * 26), (int) (32 + Math.sin(a) * 26));
+                }
+                break;
+            case 1: // слои / тип карты
+                g.drawPolygon(new int[] {32, 56, 32, 8}, new int[] {8, 20, 32, 20}, 4);
+                g.drawPolyline(new int[] {8, 32, 56}, new int[] {32, 44, 32}, 3);
+                g.drawPolyline(new int[] {8, 32, 56}, new int[] {44, 56, 44}, 3);
+                break;
+            case 2: // метка
+                g.drawOval(18, 8, 28, 28);
+                g.drawPolyline(new int[] {21, 32, 43}, new int[] {33, 56, 33}, 3);
+                g.fillOval(27, 17, 10, 10);
+                break;
+            case 3: // карандаш
+                g.drawLine(22, 42, 46, 18);
+                g.fillPolygon(new int[] {12, 18, 26}, new int[] {52, 38, 46}, 3);
+                g.drawLine(42, 14, 50, 22);
+                break;
+            case 4: // ластик
+                g.rotate(-0.6, 32, 32);
+                g.drawRoundRect(12, 22, 40, 20, 8, 8);
+                g.drawLine(28, 22, 28, 42);
+                g.rotate(0.6, 32, 32);
+                break;
+            case 5: // линейка
+                g.rotate(-0.6, 32, 32);
+                g.drawRoundRect(6, 24, 52, 16, 5, 5);
+                for (int k = 0; k < 5; k++) g.drawLine(14 + k * 9, 24, 14 + k * 9, k % 2 == 0 ? 33 : 30);
+                g.rotate(0.6, 32, 32);
+                break;
+            case 6: // путь
+                g.draw(new java.awt.geom.QuadCurve2D.Float(12, 54, 12, 22, 46, 22));
+                g.drawPolyline(new int[] {38, 50, 38}, new int[] {10, 22, 34}, 3);
+                break;
+            case 7: // призрак
+                g.draw(new java.awt.geom.Arc2D.Float(14, 8, 36, 36, 0, 180, java.awt.geom.Arc2D.OPEN));
+                g.drawLine(14, 26, 14, 54);
+                g.drawLine(50, 26, 50, 54);
+                g.drawPolyline(new int[] {14, 23, 32, 41, 50}, new int[] {54, 46, 54, 46, 54}, 5);
+                g.fillOval(23, 22, 6, 8);
+                g.fillOval(35, 22, 6, 8);
+                break;
+            case 8: // 3D куб
+                g.drawPolygon(new int[] {32, 55, 55, 32, 9, 9}, new int[] {7, 20, 44, 57, 44, 20}, 6);
+                g.drawPolyline(new int[] {9, 32, 55}, new int[] {20, 33, 20}, 3);
+                g.drawLine(32, 33, 32, 57);
+                break;
+            case 9: // скриншоты
+                g.drawRoundRect(7, 20, 50, 34, 8, 8);
+                g.drawPolyline(new int[] {20, 25, 39, 44}, new int[] {20, 12, 12, 20}, 4);
+                g.drawOval(22, 26, 20, 20);
+                break;
+            case 10: // форма
+                g.drawRect(8, 8, 30, 30);
+                g.drawOval(24, 24, 30, 30);
+                break;
+            case 11: // к игроку
+                g.drawOval(18, 18, 28, 28);
+                g.drawLine(32, 6, 32, 18);
+                g.drawLine(32, 46, 32, 58);
+                g.drawLine(6, 32, 18, 32);
+                g.drawLine(46, 32, 58, 32);
+                g.fillOval(28, 28, 8, 8);
+                break;
+            default: // убрать
+                g.drawLine(10, 16, 54, 16);
+                g.drawPolyline(new int[] {24, 24, 40, 40}, new int[] {16, 8, 8, 16}, 4);
+                g.drawPolyline(new int[] {16, 20, 44, 48}, new int[] {16, 56, 56, 16}, 4);
+                g.drawLine(28, 26, 28, 46);
+                g.drawLine(36, 26, 36, 46);
+                break;
+        }
+    }
+
     static int mSig = Integer.MIN_VALUE, mScan = -1;
     static long mT;
 
@@ -146,7 +269,7 @@ public final class UI {
         int m = 6;
         int x = (Cfg.corner == 0 || Cfg.corner == 2) ? m : sw - pw - m;
         int y = Cfg.corner < 2 ? m + (Cfg.corner == 1 ? 24 : 0) : sh - ph - 44;
-        double[] vb = {64, 128, 192, 256};
+        double[] vb = {128, 192, 256, 384};
         double ppb = pw * gs / vb[Math.max(0, Math.min(3, Cfg.zoom))];
         double k = ppb / gs;
         Entity cam = mc.getCameraEntity() != null ? mc.getCameraEntity() : mc.player;
@@ -156,7 +279,7 @@ public final class UI {
             for (Jm.MobPt o : Jm.mobs) {
                 int mx = (int) Math.round(x + pw / 2.0 + (o.x - cxp) * k), my = (int) Math.round(y + ph / 2.0 + (o.z - czp) * k);
                 if (!inShape(mx - x, my - y, pw, ph, Cfg.shape)) continue;
-                Fx.drawHead(g, o.type, mx, my, o.hostile, 10);
+                head(g, o.type, mx, my, o.hostile, 8);
             }
         }
         if (Cfg.markers) {
@@ -649,7 +772,7 @@ public final class UI {
                 for (Jm.MobPt o : Jm.mobs) {
                     int[] q = P(o.x, mc.player.getY(), o.z);
                     if (!inMap(q[0], q[1])) continue;
-                    Fx.drawHead(g, o.type, q[0], q[1], o.hostile, 14);
+                    head(g, o.type, q[0], q[1], o.hostile, 10);
                 }
             }
             if (Cfg.markers) {
@@ -692,9 +815,9 @@ public final class UI {
                 int x = bxOf(i), y = byOf(i);
                 boolean hov = mx >= x && mx < x + 26 && my >= y && my < y + 26;
                 boolean act = btnActive(i);
-                g.fill(x, y, x + 26, y + 26, act ? 0xE02F6FB5 : hov ? 0xE04A4A4A : 0xB0202020);
+                g.fill(x, y, x + 26, y + 26, act ? 0xE02F6FB5 : hov ? 0xE0505050 : 0xB0101010);
                 Fx.frame(g, x, y, 26, 26, act ? 0xFFFFFFFF : 0xFF000000);
-                Fx.BTN[i].draw(g, x + 3, y + 3, 2, i == 2 ? 0xFFFF5050 : (act ? 0xFFFFFFFF : 0xFFE0E0E0));
+                icon(i).draw(g, x + 3, y + 3, 20, 20);
             }
             int bi = buttonAt(mx, my);
             if (bi >= 0 && panel == Panel.NONE) {
