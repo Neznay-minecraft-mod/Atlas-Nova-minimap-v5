@@ -269,8 +269,8 @@ public final class UI {
         int m = 6;
         int x = (Cfg.corner == 0 || Cfg.corner == 2) ? m : sw - pw - m;
         int y = Cfg.corner < 2 ? m + (Cfg.corner == 1 ? 24 : 0) : sh - ph - 44;
-        double[] vb = {128, 192, 256, 384};
-        double ppb = pw * gs / vb[Math.max(0, Math.min(3, Cfg.zoom))];
+        double[] zp = {2, 3, 4, 1};
+        double ppb = zp[Math.max(0, Math.min(3, Cfg.zoom))];
         double k = ppb / gs;
         Entity cam = mc.getCameraEntity() != null ? mc.getCameraEntity() : mc.player;
         double cxp = cam.getX(), czp = cam.getZ();
@@ -463,7 +463,9 @@ public final class UI {
             return false;
         }
 
-        double ppb = 3;
+        double ppb = 2;
+        int zl = 1;
+        static final double[] ZL = {1, 2, 3, 4, 6, 8, 12, 16, 24};
         double zoomH = 40;
 
         double gs() {
@@ -1396,8 +1398,10 @@ public final class UI {
             }
             if (panel != Panel.NONE) return true;
             if (d3()) zoomH = Math.max(8, Math.min(200, zoomH * (sy > 0 ? 0.85 : 1.18)));
-            else if (sy > 0) ppb = Math.min(24, ppb * 1.2);
-            else if (sy < 0) ppb = Math.max(1, ppb / 1.2);
+            else {
+                zl = Math.max(0, Math.min(ZL.length - 1, zl + (sy > 0 ? 1 : -1)));
+                ppb = ZL[zl];
+            }
             return true;
         }
 
