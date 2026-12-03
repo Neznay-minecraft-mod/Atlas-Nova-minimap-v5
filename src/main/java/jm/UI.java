@@ -119,6 +119,7 @@ public final class UI {
         int[] px = Data.headOf(type);
         if (px == null) {
             g.fill(cx - hs, cy - hs, cx + hs, cy + hs, 0xFF000000 | (type.hashCode() & 0x7F7F7F) | 0x303030);
+            if (size >= 8 && !type.isEmpty()) Fx.t(g, type.substring(0, 1).toUpperCase(), cx - 2, cy - 4, 0xFFFFFFFF);
             return;
         }
         Fx.MapTex tex = HEADTEX.get(type);
@@ -250,11 +251,6 @@ public final class UI {
                 // не ломаем HUD
             }
         }
-        try {
-            pathArrows(g, mc, pt, sw, sh);
-        } catch (Throwable e) {
-            // не ломаем HUD
-        }
         if (ghostOn) {
             String h1 = "ПРИЗРАК:  WASD, Space/C — лететь сквозь блоки,  Shift — быстрее";
             String h2 = "Enter — поставить метку здесь,  J — выйти  (область 100x100, вверх и вниз по 15)";
@@ -279,7 +275,7 @@ public final class UI {
             for (Jm.MobPt o : Jm.mobs) {
                 int mx = (int) Math.round(x + pw / 2.0 + (o.x - cxp) * k), my = (int) Math.round(y + ph / 2.0 + (o.z - czp) * k);
                 if (!inShape(mx - x, my - y, pw, ph, Cfg.shape)) continue;
-                head(g, o.type, mx, my, o.hostile, 8);
+                head(g, o.type, mx, my, o.hostile, Cfg.MOBSIZE[Cfg.mobSize]);
             }
         }
         if (Cfg.markers) {
@@ -293,8 +289,8 @@ public final class UI {
         int px = x + pw / 2, py = y + ph / 2;
         double yaw = Math.toRadians(cam.getYRot());
         Fx.line(g, px, py, px + (int) (-Math.sin(yaw) * 7), py + (int) (Math.cos(yaw) * 7), 0xFFFFFFFF, 2);
-        g.fill(px - 2, py - 2, px + 2, py + 2, 0xFF000000);
-        g.fill(px - 1, py - 1, px + 1, py + 1, 0xFFFFFFFF);
+        g.fill(px - 4, py - 4, px + 4, py + 4, 0xFF000000);
+        g.fill(px - 3, py - 3, px + 3, py + 3, 0xFFFFFFFF);
         if (Jm.under) Fx.ts(g, "Пещеры", x + 4, y + 4, 0xFF9FD8FF);
         if (Cfg.coords) {
             String s = (int) Math.floor(cxp) + " " + (int) cam.getY() + " " + (int) Math.floor(czp);
@@ -369,19 +365,12 @@ public final class UI {
             if (top == null) continue;
             int ix = (int) top[0], iy = (int) top[1];
             if (ix < -60 || ix > sw + 60 || iy < -400 || iy > sh + 60) continue;
-            double[] base = proj(m.x + 0.5, m.y, m.z + 0.5, ep, b, tanH, asp, sw, sh);
-            int col = m.color & 0xFFFFFF;
-            int bw = (int) Math.max(2, Math.min(12, 90 / top[2]));
-            int by = base != null ? (int) base[1] : iy;
-            if (by > 0) {
-                g.fill(ix - bw / 2, 0, ix - bw / 2 + bw, by, 0x50000000 | col);
-                g.fill(ix, 0, ix + 1, by, 0x90FFFFFF);
-            }
-            Fx.ICONS[m.icon % Fx.ICONS.length].draw(g, ix - 8, iy - 8, 2, 0xFF000000 | col);
             double dx = m.x + 0.5 - ep.x, dy = m.y - ep.y, dz = m.z + 0.5 - ep.z;
-            String dist = (int) Math.sqrt(dx * dx + dy * dy + dz * dz) + " м";
-            if (!m.name.isEmpty()) Fx.ts(g, m.name, ix - Fx.w(m.name) / 2, iy + 10, 0xFFFFFFFF);
-            Fx.ts(g, dist, ix - Fx.w(dist) / 2, iy + (m.name.isEmpty() ? 10 : 20), 0xFFCCCCCC);
+            double dd = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (dd > 60) continue;
+            String dist = (int) dd + " м";
+            if (!m.name.isEmpty()) Fx.ts(g, m.name, ix - Fx.w(m.name) / 2, iy - 4, 0xFFFFFFFF);
+            Fx.ts(g, dist, ix - Fx.w(dist) / 2, iy + (m.name.isEmpty() ? -4 : 6), 0xFFCCCCCC);
         }
     }
 
@@ -774,7 +763,7 @@ public final class UI {
                 for (Jm.MobPt o : Jm.mobs) {
                     int[] q = P(o.x, mc.player.getY(), o.z);
                     if (!inMap(q[0], q[1])) continue;
-                    head(g, o.type, q[0], q[1], o.hostile, 10);
+                    head(g, o.type, q[0], q[1], o.hostile, Cfg.MOBSIZE[Cfg.mobSize] + 2);
                 }
             }
             if (Cfg.markers) {
@@ -804,8 +793,8 @@ public final class UI {
             double ddx = -Math.sin(yw), ddz = Math.cos(yw);
             double rdx = d3() ? ddx * ca - ddz * sa : ddx, rdz = d3() ? ddx * sa + ddz * ca * (1 - 0.5 * tilt) : ddz;
             if (!d3()) Fx.line(g, pp[0], pp[1], pp[0] + (int) (rdx * 9), pp[1] + (int) (rdz * 9), 0xFFFFFFFF, 2);
-            g.fill(pp[0] - 3, pp[1] - 3, pp[0] + 3, pp[1] + 3, 0xFF000000);
-            g.fill(pp[0] - 2, pp[1] - 2, pp[0] + 2, pp[1] + 2, 0xFFFFFFFF);
+            g.fill(pp[0] - 5, pp[1] - 5, pp[0] + 5, pp[1] + 5, 0xFF000000);
+            g.fill(pp[0] - 4, pp[1] - 4, pp[0] + 4, pp[1] + 4, 0xFFFFFFFF);
             if (ghostOn) {
                 int[] q = P(gX, gY, gZ);
                 Fx.HUMAN.draw(g, q[0] - 8, q[1] - 24, 2, 0xAAFFFFFF);
@@ -913,7 +902,7 @@ public final class UI {
         static final String[] SET_NAMES = {
             "Тип карты", "Форма миникарты", "Положение миникарты", "Размер миникарты", "Масштаб миникарты", "Миникарта (K)",
             "Мобы на карте", "Метки на карте", "Маяки меток в мире", "Подписи меток на карте", "Авто-скан", "Радиус скана",
-            "Качество большой карты", "Координаты под картой"
+            "Качество большой карты", "Координаты под картой", "Макс. мобов на карте", "Размер голов мобов"
         };
 
         String setVal(int i) {
@@ -931,6 +920,8 @@ public final class UI {
                 case 10: return yn(Cfg.scan);
                 case 11: return Cfg.RADIUS[Cfg.radius];
                 case 12: return Cfg.QUALITY[Cfg.quality];
+                case 14: return Cfg.MOBMAX[Cfg.mobMax] == 0 ? "Выкл" : "" + Cfg.MOBMAX[Cfg.mobMax];
+                case 15: return Cfg.MOBSIZE[Cfg.mobSize] + " px";
                 default: return yn(Cfg.coords);
             }
         }
@@ -954,6 +945,8 @@ public final class UI {
                 case 10: Cfg.scan = !Cfg.scan; break;
                 case 11: Cfg.radius = (Cfg.radius + d + 3) % 3; break;
                 case 12: Cfg.quality = (Cfg.quality + d + 3) % 3; break;
+                case 14: Cfg.mobMax = (Cfg.mobMax + d + 5) % 5; break;
+                case 15: Cfg.mobSize = (Cfg.mobSize + d + 5) % 5; break;
                 default: Cfg.coords = !Cfg.coords; break;
             }
             Cfg.save();
