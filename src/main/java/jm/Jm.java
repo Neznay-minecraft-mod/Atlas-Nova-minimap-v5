@@ -33,7 +33,8 @@ public class Jm implements ClientModInitializer {
 
     public static final List<MobPt> mobs = new ArrayList<>();
     static boolean greeted, under, nether, enterWas;
-    static int underCnt;
+    static int underCnt, diagCnt;
+    static boolean deadMarked;
     static int tick, ringR = -1, scanIdx, nearIdx;
     static final List<int[]> ring = new ArrayList<>();
     static final List<int[]> near = new ArrayList<>();
@@ -118,6 +119,28 @@ public class Jm implements ClientModInitializer {
             mc.player.sendSystemMessage(Component.literal("Atlas Nova загружен. J — открыть карту"));
         }
         tick++;
+        if (mc.player.getHealth() <= 0f) {
+            if (!deadMarked) {
+                deadMarked = true;
+                Data.Marker dm = new Data.Marker();
+                dm.x = (int) Math.floor(mc.player.getX());
+                dm.y = (int) Math.floor(mc.player.getY());
+                dm.z = (int) Math.floor(mc.player.getZ());
+                dm.dim = Data.dim;
+                dm.icon = 4;
+                dm.color = 0xFFFF3030;
+                dm.name = "Смерть " + java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:mm"));
+                Data.markers.add(dm);
+                Data.saveMeta();
+                mc.player.sendSystemMessage(Component.literal("Atlas Nova: метка смерти поставлена (" + dm.x + " " + dm.y + " " + dm.z + ")"));
+            }
+        } else {
+            deadMarked = false;
+        }
+        if (tick % 400 == 0 && diagCnt < 3 && !Data.markers.isEmpty()) {
+            diagCnt++;
+            mc.player.sendSystemMessage(Component.literal("Atlas Nova: мир-рендер вызовов " + WorldGfx.renders + ", фигур " + WorldGfx.lastCount));
+        }
         if (tick % 200 == 0) Data.cleanupShots();
         String dn = dimName(mc);
         nether = dn.contains("nether");
