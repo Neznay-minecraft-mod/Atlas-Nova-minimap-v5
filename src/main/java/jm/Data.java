@@ -286,7 +286,7 @@ public final class Data {
     }
 
     static BufferedImage findEntityTex(String t) {
-        String[] tries = {t + "/" + t, t + "/temperate_" + t, t + "/" + t + "_temperate", t, "zombie/" + t, "skeleton/" + t, t + "/" + t + "_default"};
+        String[] tries = {t + "/temperate_" + t, t + "/" + t + "_temperate", t + "/" + t, t + "/" + t + "_default", t, "zombie/" + t, "skeleton/" + t};
         for (String n : tries) {
             BufferedImage im = readTex("entity", n);
             if (im != null) return im;
