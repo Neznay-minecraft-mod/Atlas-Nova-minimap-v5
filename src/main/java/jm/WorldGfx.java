@@ -37,6 +37,10 @@ public final class WorldGfx {
     static final Matrix4f TEXTURE_MATRIX = new Matrix4f();
     static final StagedVertexBuffer STAGED = new StagedVertexBuffer(() -> "Atlas Nova world", RenderType.SMALL_BUFFER_SIZE);
     static volatile List<float[]> quads = List.of();
+    /** Свой конвейер как в документации Fabric 26.2 (QUADS + прозрачность), но с проверкой глубины: за блоками не видно. */
+    static final RenderPipeline PIPE = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
+            .withLocation(net.minecraft.resources.Identifier.fromNamespaceAndPath("jmlite", "pipeline/world_depth"))
+            .build());
 
     public static void init() {
         LevelExtractionEvents.END_EXTRACTION.register(WorldGfx::extract);
@@ -113,7 +117,7 @@ public final class WorldGfx {
     static void render(LevelRenderContext context) {
         List<float[]> q = quads;
         if (q.isEmpty()) return;
-        RenderPipeline pipeline = RenderPipelines.DEBUG_FILLED_BOX;
+        RenderPipeline pipeline = PIPE;
         VertexFormat fb = pipeline.getVertexFormatBinding(0);
         if (fb == null) return;
         PrimitiveTopology prim = pipeline.getPrimitiveTopology();
