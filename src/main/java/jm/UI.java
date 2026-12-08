@@ -359,18 +359,22 @@ public final class UI {
         double sy = Math.sin(yw), cy = Math.cos(yw), sp = Math.sin(pc), cp = Math.cos(pc);
         double[] b = {-sy * cp, -sp, cy * cp, -cy, -sy, -sy * sp, cp, cy * sp};
         double tanH = Math.tan(Math.toRadians(mc.options.fov().get()) / 2.0), asp = sw / (double) sh;
-        for (Data.Marker m : Data.markers) {
+        for (Data.Marker m : new java.util.ArrayList<>(Data.markers)) {
             if (!m.dim.equals(Data.dim)) continue;
-            double[] top = proj(m.x + 0.5, m.y + 1.9, m.z + 0.5, ep, b, tanH, asp, sw, sh);
-            if (top == null) continue;
-            int ix = (int) top[0], iy = (int) top[1];
-            if (ix < -60 || ix > sw + 60 || iy < -400 || iy > sh + 60) continue;
             double dx = m.x + 0.5 - ep.x, dy = m.y - ep.y, dz = m.z + 0.5 - ep.z;
             double dd = Math.sqrt(dx * dx + dy * dy + dz * dz);
-            if (dd > 60) continue;
+            double[] top = proj(m.x + 0.5, m.y + 1.5, m.z + 0.5, ep, b, tanH, asp, sw, sh);
+            if (top == null) continue;
+            int ix = (int) top[0], iy = (int) top[1];
+            if (ix < -60 || ix > sw + 60 || iy < -60 || iy > sh + 60) continue;
+            float sc = (float) Math.max(0.5, Math.min(1.0, 70.0 / Math.max(1.0, dd)));
             String dist = (int) dd + " м";
-            if (!m.name.isEmpty()) Fx.ts(g, m.name, ix - Fx.w(m.name) / 2, iy - 4, 0xFFFFFFFF);
-            Fx.ts(g, dist, ix - Fx.w(dist) / 2, iy + (m.name.isEmpty() ? -4 : 6), 0xFFCCCCCC);
+            g.pose().pushMatrix();
+            g.pose().translate(ix, iy);
+            g.pose().scale(sc, sc);
+            if (!m.name.isEmpty()) Fx.ts(g, m.name, -Fx.w(m.name) / 2, 0, 0xFFFFFFFF);
+            Fx.ts(g, dist, -Fx.w(dist) / 2, m.name.isEmpty() ? 0 : 10, 0xFFCCCCCC);
+            g.pose().popMatrix();
         }
     }
 
