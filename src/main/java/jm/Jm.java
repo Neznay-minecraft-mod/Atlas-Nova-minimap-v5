@@ -1,198 +1,249 @@
 package jm;
 
-import com.mojang.blaze3d.PrimitiveTopology;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.systems.RenderPass;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.GpuTextureView;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
-import java.util.OptionalDouble;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionContext;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.StagedVertexBuffer;
-import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.world.phys.Vec3;
-import org.joml.Matrix4f;
-import org.joml.Matrix4fc;
-import org.joml.Vector3f;
-import org.joml.Vector4f;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.AABB;
+import org.lwjgl.glfw.GLFW;
 
-/** Рисование прямо в мире: лучи маяков меток и стрелки пути на блоках (с глубиной: за блоками не видно). */
-public final class Beacons {
-    private Beacons() {}
-
-    static final Vector4f COLOR_MODULATOR = new Vector4f(1f, 1f, 1f, 1f);
-    static final Vector3f MODEL_OFFSET = new Vector3f();
-    static final Matrix4f TEXTURE_MATRIX = new Matrix4f();
-    static final StagedVertexBuffer STAGED = new StagedVertexBuffer(() -> "Atlas Nova beacons", RenderType.SMALL_BUFFER_SIZE);
-    static volatile List<float[]> quads = List.of();
-    public static volatile int renders, lastCount;
-    /** Свой конвейер как в документации Fabric 26.2 (QUADS + прозрачность), но с проверкой глубины: за блоками не видно. */
-    static final RenderPipeline PIPE = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
-            .withLocation(net.minecraft.resources.Identifier.fromNamespaceAndPath("jmlite", "pipeline/beacons_depth"))
-            .build());
-
-    public static void init() {
-        LevelRenderEvents.AFTER_TRANSLUCENT_TERRAIN.register(Beacons::render);
+/** Atlas Nova (id jmlite) — клиентский мод-карта. */
+public class Jm implements ClientModInitializer {
+    public static KeyMapping openKey, miniKey;
+    /** Мобы рядом: {x, z, 1=враждебный / 0=мирный}. Игроков тут нет специально. */
+    public static final class MobPt {
+        public double x, z;
+        public boolean hostile;
+        public String type = "";
     }
 
-    // ---------- сбор данных (фаза извлечения) ----------
-    static void quad(List<float[]> o, float[] p, float r, float g, float b, float a) {
-        float[] q = new float[16];
-        System.arraycopy(p, 0, q, 0, 12);
-        q[12] = r;
-        q[13] = g;
-        q[14] = b;
-        q[15] = a;
-        o.add(q);
+    public static final List<MobPt> mobs = new ArrayList<>();
+    static boolean greeted, under, nether, enterWas;
+    static int underCnt, diagCnt;
+    static boolean deadMarked;
+    static int tick, ringR = -1, scanIdx, nearIdx;
+    static final List<int[]> ring = new ArrayList<>();
+    static final List<int[]> near = new ArrayList<>();
+
+    @Override
+    public void onInitializeClient() {
+        Cfg.load();
+        Beacons.init();
+        KeyMapping.Category cat = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("jmlite", "main"));
+        openKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.jmlite.open", InputConstants.Type.KEYSYM, InputConstants.KEY_J, cat));
+        miniKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.jmlite.mini", InputConstants.Type.KEYSYM, InputConstants.KEY_K, cat));
+        ClientTickEvents.START_CLIENT_TICK.register(Jm::startTick);
+        ClientTickEvents.END_CLIENT_TICK.register(Jm::tick);
+        ClientLifecycleEvents.CLIENT_STOPPING.register(c -> {
+            Data.saveAll(false);
+            Cfg.save();
+        });
+        HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Identifier.fromNamespaceAndPath("jmlite", "minimap"), (g, dt) -> UI.hud(g, dt));
     }
 
-    static void box(List<float[]> o, float x0, float y0, float z0, float x1, float y1, float z1, float r, float g, float b, float a) {
-        quad(o, new float[] {x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1}, r, g, b, a);
-        quad(o, new float[] {x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0}, r, g, b, a);
-        quad(o, new float[] {x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0}, r, g, b, a);
-        quad(o, new float[] {x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1}, r, g, b, a);
-        quad(o, new float[] {x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0}, r, g, b, a);
-        quad(o, new float[] {x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1}, r, g, b, a);
+    static boolean k(long wh, int key) {
+        return GLFW.glfwGetKey(wh, key) == GLFW.GLFW_PRESS;
     }
 
-    /** Плоский четырёхугольник, видимый с обеих сторон. */
-    static void flat(List<float[]> o, float[] p, float r, float g, float b, float a) {
-        quad(o, p, r, g, b, a);
-        quad(o, new float[] {p[9], p[10], p[11], p[6], p[7], p[8], p[3], p[4], p[5], p[0], p[1], p[2]}, r, g, b, a);
+    /** Режим призрака: игрок стоит на месте, клавиши читаем сами, камера летит отдельно. */
+    static void startTick(Minecraft mc) {
+        if (!UI.ghostOn || mc.player == null || mc.level == null) return;
+        mc.options.keyUp.setDown(false);
+        mc.options.keyDown.setDown(false);
+        mc.options.keyLeft.setDown(false);
+        mc.options.keyRight.setDown(false);
+        mc.options.keyJump.setDown(false);
+        mc.options.keyShift.setDown(false);
+        mc.options.keySprint.setDown(false);
+        mc.options.keyAttack.setDown(false);
+        mc.options.keyUse.setDown(false);
+        if (mc.gui.screen() != null) {
+            enterWas = true;
+            return;
+        }
+        long wh = mc.getWindow().handle();
+        UI.ghostStep(mc, k(wh, 87), k(wh, 65), k(wh, 83), k(wh, 68), k(wh, 32), k(wh, 67), k(wh, 340) || k(wh, 341));
+        boolean en = k(wh, 257) || k(wh, 335);
+        if (en && !enterWas) UI.ghostMarker(mc);
+        enterWas = en;
     }
 
-    static final double FAR = 96;
+    static String worldKey(Minecraft mc) {
+        if (mc.getSingleplayerServer() != null) return "sp_" + mc.getSingleplayerServer().getWorldData().getLevelName();
+        if (mc.getCurrentServer() != null) return "mp_" + mc.getCurrentServer().ip;
+        return "unknown";
+    }
 
-    /** Все фигуры для текущего кадра. Дальние метки не исчезают: их луч и картинка переносятся ближе к камере и уменьшаются. */
-    static List<float[]> build(Vec3 cam) {
-        Minecraft mc = Minecraft.getInstance();
-        ArrayList<float[]> out = new ArrayList<>();
-        if (mc.level == null || mc.player == null) return out;
-        try {
-            if (Cfg.beacons) {
-                for (Data.Marker m : new ArrayList<>(Data.markers)) {
-                    if (!m.dim.equals(Data.dim)) continue;
-                    float r = ((m.color >> 16) & 255) / 255f, g = ((m.color >> 8) & 255) / 255f, b = (m.color & 255) / 255f;
-                    double dx = m.x + 0.5 - cam.x, dy = m.y - cam.y, dz = m.z + 0.5 - cam.z;
-                    double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-                    double s = dist > FAR ? FAR / dist : 1.0;
-                    float f = (float) Math.max(0.35, FAR / Math.max(FAR, dist));
-                    float k = (float) Math.max(1.0, Math.min(6.0, dist * s / 16.0));
-                    float bx = (float) (cam.x + dx * s), by = (float) (cam.y + dy * s), bz = (float) (cam.z + dz * s);
-                    float wo = 0.3f * Math.max(1f, k * 0.6f) * f, wi = 0.12f * Math.max(1f, k * 0.6f) * f;
-                    box(out, bx - wo, by, bz - wo, bx + wo, by + 320f, bz + wo, r, g, b, 0.28f);
-                    box(out, bx - wi, by, bz - wi, bx + wi, by + 320f, bz + wi, Math.min(1f, r * 0.5f + 0.5f), Math.min(1f, g * 0.5f + 0.5f), Math.min(1f, b * 0.5f + 0.5f), 0.85f);
-                    icon(out, m, cam, r, g, b, bx, by, bz, 0.22f * k * f);
-                }
+    static String dimName(Minecraft mc) {
+        String d = String.valueOf(mc.level.dimension());
+        int i = d.lastIndexOf('/');
+        if (i >= 0) d = d.substring(i + 1);
+        return d.replace("]", "").trim();
+    }
+
+    static void tick(Minecraft mc) {
+        while (openKey.consumeClick()) {
+            if (UI.ghostOn) UI.ghostEnd();
+            else if (mc.player != null && mc.gui.screen() == null) mc.gui.setScreen(new UI.MapScreen());
+        }
+        while (miniKey.consumeClick()) {
+            Cfg.mini = !Cfg.mini;
+            Cfg.save();
+        }
+        if (mc.player == null || mc.level == null) {
+            if (!Data.world.isEmpty()) {
+                Data.saveAll(true);
+                Data.leave();
             }
-            Data.Path3 p = Data.path;
-            if (p != null && p.x.length > 1 && p.dim.equals(Data.dim)) {
-                int best = Math.max(0, Math.min(p.x.length - 1, Data.pathBest));
-                int end = Math.min(p.x.length - 1, best + 44);
-                for (int i = best + 1; i < end; i++) {
-                    if ((i - best) % 2 != 0) continue;
-                    float dx = Integer.signum(p.x[i + 1] - p.x[i]), dz = Integer.signum(p.z[i + 1] - p.z[i]);
-                    if (dx == 0 && dz == 0) continue;
-                    float len = (float) Math.sqrt(dx * dx + dz * dz);
-                    dx /= len;
-                    dz /= len;
-                    float px = -dz, pz = dx;
-                    float cx = p.x[i] + 0.5f, cz = p.z[i] + 0.5f, y = p.y[i] + 0.03f;
-                    float ax = cx - dx * 0.38f, az = cz - dz * 0.38f, bx = cx + dx * 0.05f, bz = cz + dz * 0.05f;
-                    flat(out, new float[] {ax + px * 0.09f, y, az + pz * 0.09f, ax - px * 0.09f, y, az - pz * 0.09f, bx - px * 0.09f, y, bz - pz * 0.09f, bx + px * 0.09f, y, bz + pz * 0.09f}, 1f, 0.82f, 0.1f, 0.95f);
-                    float tx = cx + dx * 0.42f, tz = cz + dz * 0.42f;
-                    flat(out, new float[] {bx + px * 0.24f, y, bz + pz * 0.24f, bx - px * 0.24f, y, bz - pz * 0.24f, tx, y, tz, tx, y, tz}, 1f, 0.82f, 0.1f, 0.95f);
-                }
+            greeted = false;
+            mobs.clear();
+            UI.ghostOn = false;
+            return;
+        }
+        if (!greeted) {
+            greeted = true;
+            mc.player.sendSystemMessage(Component.literal("Atlas Nova загружен. J — открыть карту"));
+        }
+        tick++;
+        if (mc.player.getHealth() <= 0f) {
+            if (!deadMarked) {
+                deadMarked = true;
+                Data.Marker dm = new Data.Marker();
+                dm.x = (int) Math.floor(mc.player.getX());
+                dm.y = (int) Math.floor(mc.player.getY());
+                dm.z = (int) Math.floor(mc.player.getZ());
+                dm.dim = Data.dim;
+                dm.icon = 4;
+                dm.color = 0xFFFF3030;
+                dm.name = "Смерть " + java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:mm"));
+                Data.markers.add(dm);
+                Data.saveMeta();
+                mc.player.sendSystemMessage(Component.literal("Atlas Nova: метка смерти поставлена (" + dm.x + " " + dm.y + " " + dm.z + ")"));
             }
-        } catch (Throwable e) {
-            return new ArrayList<>();
+        } else {
+            deadMarked = false;
         }
-        return out;
+        if (tick % 400 == 0 && diagCnt < 3 && !Data.markers.isEmpty()) {
+            diagCnt++;
+            mc.player.sendSystemMessage(Component.literal("Atlas Nova: мир-рендер вызовов " + Beacons.renders + ", фигур " + Beacons.lastCount));
+        }
+        if (tick % 200 == 0) Data.cleanupShots();
+        String dn = dimName(mc);
+        nether = dn.contains("nether");
+        int hm = mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING, (int) Math.floor(mc.player.getX()), (int) Math.floor(mc.player.getZ()));
+        boolean sky = mc.level.canSeeSky(mc.player.blockPosition());
+        if (nether) {
+            under = true;
+        } else {
+            if (mc.player.getY() < hm - 6 && !sky) underCnt = Math.min(30, underCnt + 1);
+            else if (mc.player.getY() >= hm - 2 || sky) underCnt = Math.max(-30, underCnt - 1);
+            if (underCnt >= 20) under = true;
+            else if (underCnt <= -20) under = false;
+        }
+        Data.enter(worldKey(mc), dn, under ? "#c" + Math.floorDiv((int) Math.floor(mc.player.getY()) + 64, 40) : "");
+
+        if (Cfg.scan) scanNext(mc);
+        if (tick % 10 == 0) updateMobs(mc);
+        if (tick % 5 == 0) particles(mc);
+        if (tick % 60 == 0) Data.pollShots();
+        if (tick % 2400 == 0) Data.saveAll(true);
     }
 
-    /** Картинка метки (пиксель-арт) у луча, всегда лицом к камере. u — размер одного пикселя картинки в блоках. */
-    static void icon(List<float[]> o, Data.Marker m, Vec3 cam, float r, float g, float b, float bx, float by, float bz, float u) {
-        Fx.Pat pat = Fx.ICONS[m.icon % Fx.ICONS.length];
-        double dx = cam.x - bx, dz = cam.z - bz;
-        double dl = Math.sqrt(dx * dx + dz * dz);
-        if (dl < 0.001) {
-            dx = 0;
-            dz = 1;
-            dl = 1;
+    static void fillRings() {
+        int r = Cfg.RADII[Cfg.radius];
+        if (r == ringR) return;
+        ringR = r;
+        ring.clear();
+        near.clear();
+        for (int dz = -r; dz <= r; dz++) for (int dx = -r; dx <= r; dx++) ring.add(new int[] {dx, dz});
+        ring.sort(Comparator.comparingInt(a -> a[0] * a[0] + a[1] * a[1]));
+        for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++) near.add(new int[] {dx, dz});
+        scanIdx = 0;
+        nearIdx = 0;
+    }
+
+    static boolean flip;
+
+    static String lastKey = "";
+    static int burst;
+
+    static void scanNext(Minecraft mc) {
+        fillRings();
+        if (!Data.curKey.equals(lastKey)) {
+            lastKey = Data.curKey;
+            burst = 6;
         }
-        dx /= dl;
-        dz /= dl;
-        float rx = (float) dz, rz = (float) -dx;
-        float yc = by + 2.2f * Math.max(1f, u / 0.22f) + u * pat.h / 2f;
-        for (int[] run : pat.runs) {
-            float xa = (run[1] - pat.w / 2f) * u, xb = (run[1] + run[2] - pat.w / 2f) * u;
-            float yt = yc + (pat.h / 2f - run[0]) * u, yb = yt - u;
-            float cr = r, cg = g, cb = b;
-            if (run[3] == 1) {
-                cr = 0.06f;
-                cg = 0.06f;
-                cb = 0.06f;
-            } else if (run[3] == 2) {
-                cr = 1f;
-                cg = 1f;
-                cb = 1f;
+        int n = burst > 0 ? 8 : 2;
+        if (burst > 0) burst--;
+        int pcx = (int) Math.floor(mc.player.getX()) >> 4, pcz = (int) Math.floor(mc.player.getZ()) >> 4;
+        for (int rep = 0; rep < n; rep++) {
+            flip = burst > 0 || !flip;
+            List<int[]> src = flip ? near : ring;
+            for (int tries = 0; tries < 10; tries++) {
+                int idx = flip ? nearIdx++ : scanIdx++;
+                int[] o = src.get(idx % src.size());
+                int cx = pcx + o[0], cz = pcz + o[1];
+                if (!mc.level.hasChunk(cx, cz)) continue;
+                Data.scanChunk(mc.level, cx, cz, (int) Math.floor(mc.player.getY()), under, nether);
+                break;
             }
-            flat(o, new float[] {bx + rx * xa, yt, bz + rz * xa, bx + rx * xb, yt, bz + rz * xb, bx + rx * xb, yb, bz + rz * xb, bx + rx * xa, yb, bz + rz * xa}, cr, cg, cb, 1f);
         }
     }
 
-    // ---------- рисование ----------
-    static void render(LevelRenderContext context) {
-        renders++;
-        Vec3 cam = context.levelState().cameraRenderState.pos;
-        List<float[]> q = build(cam);
-        lastCount = q.size();
-        if (q.isEmpty()) return;
-        RenderPipeline pipeline = PIPE;
-        VertexFormat fb = pipeline.getVertexFormatBinding(0);
-        if (fb == null) return;
-        PrimitiveTopology prim = pipeline.getPrimitiveTopology();
-        StagedVertexBuffer.Draw draw = STAGED.appendDraw(fb, prim, prim == PrimitiveTopology.QUADS ? RenderSystem.getProjectionType().vertexSorting() : null);
-        PoseStack ms = context.poseStack();
-        ms.pushPose();
-        ms.translate(-cam.x, -cam.y, -cam.z);
-        VertexConsumer vb = STAGED.getVertexBuilder(draw);
-        Matrix4fc pm = ms.last().pose();
-        for (float[] f : q) {
-            for (int k = 0; k < 4; k++) vb.addVertex(pm, f[k * 3], f[k * 3 + 1], f[k * 3 + 2]).setColor(f[12], f[13], f[14], f[15]);
+    static void updateMobs(Minecraft mc) {
+        mobs.clear();
+        int max = Cfg.MOBMAX[Cfg.mobMax];
+        if (!Cfg.mobs || max <= 0) return;
+        double px = mc.player.getX(), py = mc.player.getY(), pz = mc.player.getZ();
+        double r = 96;
+        List<Mob> l = new ArrayList<>(mc.level.getEntitiesOfClass(Mob.class, new AABB(px - r, py - 48, pz - r, px + r, py + 48, pz + r)));
+        l.sort(Comparator.comparingDouble(m -> (m.getX() - px) * (m.getX() - px) + (m.getZ() - pz) * (m.getZ() - pz)));
+        for (Mob m : l) {
+            MobPt o = new MobPt();
+            o.x = m.getX();
+            o.z = m.getZ();
+            o.hostile = m.getType().getCategory() == MobCategory.MONSTER;
+            o.type = BuiltInRegistries.ENTITY_TYPE.getKey(m.getType()).getPath();
+            mobs.add(o);
+            if (mobs.size() >= max) break;
         }
-        ms.popPose();
-        STAGED.upload();
-        StagedVertexBuffer.ExecuteInfo info = STAGED.getExecuteInfo(draw);
-        if (info != null) drawCall(Minecraft.getInstance(), info, pipeline);
-        STAGED.endFrame();
     }
 
-    static void drawCall(Minecraft client, StagedVertexBuffer.ExecuteInfo info, RenderPipeline pipeline) {
-        GpuBufferSlice dynamicTransforms = RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
-        RenderTarget mainTarget = client.gameRenderer.mainRenderTarget();
-        GpuTextureView colorTexture = mainTarget.getColorTextureView();
-        if (colorTexture == null) return;
-        try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder()
-                .createRenderPass(() -> "atlasnova world", colorTexture, Optional.empty(), mainTarget.getDepthTextureView(), OptionalDouble.empty())) {
-            renderPass.setPipeline(pipeline);
-            RenderSystem.bindDefaultUniforms(renderPass);
-            renderPass.setUniform("DynamicTransforms", dynamicTransforms);
-            renderPass.setVertexBuffer(0, info.vertexBuffer().slice());
-            renderPass.setIndexBuffer(info.indexBuffer(), info.indexType());
-            renderPass.drawIndexed(info.indexCount(), 1, info.firstIndex(), info.baseVertex(), 0);
+    /** Лучи меток и стрелки пути: частицы прямо в мире (за блоками их не видно). */
+    static void particles(Minecraft mc) {
+        double px = mc.player.getX(), pz = mc.player.getZ();
+        Data.Path3 p = Data.path;
+        if (p == null || p.x.length < 2 || !p.dim.equals(Data.dim)) return;
+        int best = 0;
+        double bd = Double.MAX_VALUE;
+        for (int i = 0; i < p.x.length; i++) {
+            double dx = p.x[i] + 0.5 - px, dz = p.z[i] + 0.5 - pz;
+            double d = dx * dx + dz * dz;
+            if (d < bd) {
+                bd = d;
+                best = i;
+            }
+        }
+        Data.pathBest = best;
+        if (best >= p.x.length - 3 && bd < 9) {
+            Data.path = null;
+            mc.player.sendSystemMessage(Component.literal("Atlas Nova: вы пришли к цели"));
+            return;
         }
     }
 }
