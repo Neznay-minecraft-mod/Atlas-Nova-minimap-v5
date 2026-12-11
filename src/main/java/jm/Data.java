@@ -29,6 +29,7 @@ import java.util.zip.GZIPOutputStream;
 import javax.imageio.ImageIO;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.BiomeColors;
@@ -610,6 +611,14 @@ public final class Data {
                 Path3 p = astar(m, sx, sz, tx, tz);
                 p.dim = d;
                 if (d.equals(dim)) path = p;
+                final int n = p.x.length;
+                final boolean part = p.failed;
+                Minecraft.getInstance().execute(() -> {
+                    if (Minecraft.getInstance().player == null) return;
+                    Minecraft.getInstance().player.sendSystemMessage(Component.literal(n < 2
+                            ? "Atlas Nova: путь не найден (цель не изучена или за водой)"
+                            : "Atlas Nova: путь найден, " + n + " блоков" + (part ? " (до ближайшей известной точки)" : "")));
+                });
             } catch (Throwable e) {
                 // нет пути
             }
@@ -691,6 +700,41 @@ public final class Data {
         p.tz = tz;
         p.failed = !ok;
         return p;
+    }
+
+    // ---------- свои значки меток: PNG из config/atlasnova/icons ----------
+    public static final Path ICONS_DIR = Cfg.DIR.resolve("icons");
+
+    public static List<String> iconFiles() {
+        List<String> r = new ArrayList<>();
+        try {
+            Files.createDirectories(ICONS_DIR);
+            try (java.util.stream.Stream<Path> st = Files.list(ICONS_DIR)) {
+                for (Iterator<Path> it = st.iterator(); it.hasNext(); ) {
+                    String n = it.next().getFileName().toString();
+                    if (n.toLowerCase().endsWith(".png")) r.add(n);
+                }
+            }
+        } catch (Throwable e) {
+            // пусто
+        }
+        Collections.sort(r);
+        return r;
+    }
+
+    public static int[] loadIcon(String name) {
+        try {
+            BufferedImage im = ImageIO.read(ICONS_DIR.resolve(name).toFile());
+            if (im == null) return null;
+            BufferedImage o = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+            java.awt.Graphics2D g2 = o.createGraphics();
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g2.drawImage(im, 0, 0, 16, 16, null);
+            g2.dispose();
+            return o.getRGB(0, 0, 16, 16, null, 0, 16);
+        } catch (Throwable e) {
+            return null;
+        }
     }
 
     // ---------- скриншоты (F2) ----------
