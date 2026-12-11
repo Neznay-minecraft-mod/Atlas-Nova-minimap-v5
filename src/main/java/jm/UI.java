@@ -283,7 +283,8 @@ public final class UI {
                 if (!mk.dim.equals(Data.dim)) continue;
                 int mx = (int) Math.round(x + pw / 2.0 + (mk.x + 0.5 - cxp) * k), my = (int) Math.round(y + ph / 2.0 + (mk.z + 0.5 - czp) * k);
                 if (!inShape(mx - x, my - y, pw, ph, Cfg.shape)) continue;
-                Fx.ICONS[mk.icon % Fx.ICONS.length].draw(g, mx - 4, my - 4, 1, 0xFF000000 | mk.color);
+                if (mk.pic != null) Fx.drawPic(g, mk.pic, mx - 8, my - 8, 1);
+                else Fx.ICONS[mk.icon % Fx.ICONS.length].draw(g, mx - 4, my - 4, 1, 0xFF000000 | mk.color);
             }
         }
         int px = x + pw / 2, py = y + ph / 2;
@@ -406,7 +407,9 @@ public final class UI {
         final Fx.MapTex bigTex = new Fx.MapTex();
         long lastBuildMs;
         static final int[] CELLS = {4, 3, 2};
-        int bkIcon, bkColor;
+        int bkIcon, bkColor, iconIdx = -1;
+        int[] bkPic;
+        List<String> iconList = new ArrayList<>();
         boolean rmbPending;
         double rmbX, rmbY;
         final StringBuilder fX = new StringBuilder(), fY = new StringBuilder(), fZ = new StringBuilder();
@@ -564,6 +567,8 @@ public final class UI {
             tool = tool == t ? Tool.NONE : t;
             curStroke = null;
             mState = 0;
+            int ti = tool == Tool.PIN ? 2 : tool == Tool.PEN ? 3 : tool == Tool.ERASE ? 4 : tool == Tool.MEASURE ? 5 : tool == Tool.PATH ? 6 : -1;
+            toast(ti < 0 ? "Инструмент выключен" : "Включено: " + TIPS[ti]);
         }
 
         void doButton(int i) {
@@ -632,6 +637,9 @@ public final class UI {
             em = m;
             emNew = isNew;
             bkIcon = m.icon;
+            bkPic = m.pic;
+            iconList = Data.iconFiles();
+            iconIdx = m.pic != null ? -2 : -1;
             bkColor = m.color;
             fName.setLength(0);
             fName.append(m.name);
@@ -680,6 +688,7 @@ public final class UI {
         void cancelEditor() {
             if (!emNew) {
                 em.icon = bkIcon;
+                em.pic = bkPic;
                 em.color = bkColor;
             }
             panel = Panel.NONE;
@@ -775,7 +784,8 @@ public final class UI {
                     if (!m.dim.equals(dim)) continue;
                     int[] q = P(m.x + 0.5, m.y, m.z + 0.5);
                     if (q[0] < mapX - 10 || q[0] > mapX + mapW + 10 || q[1] < mapY - 10 || q[1] > mapY + mapH + 10) continue;
-                    Fx.ICONS[m.icon % Fx.ICONS.length].draw(g, q[0] - 8, q[1] - 8, 2, 0xFF000000 | m.color);
+                    if (m.pic != null) Fx.drawPic(g, m.pic, q[0] - 8, q[1] - 8, 1);
+                    else Fx.ICONS[m.icon % Fx.ICONS.length].draw(g, q[0] - 8, q[1] - 8, 2, 0xFF000000 | m.color);
                     if (Cfg.labels && !m.name.isEmpty()) Fx.ts(g, m.name, q[0] - Fx.w(m.name) / 2, q[1] + 9, 0xFFFFFFFF);
                     if (inMap(mx, my) && Math.abs(mx - q[0]) <= 8 && Math.abs(my - q[1]) <= 8) hoverM = m;
                 }
@@ -965,30 +975,11 @@ public final class UI {
         }
 
         void drawSettings(GuiGraphicsExtractor g, int mx, int my) {
-            int x = sx0(), y = sy0(), h = SET_NAMES.length * 15 + 30;
-            g.fill(x, y, x + 250, y + h, 0xF0181818);
-            Fx.frame(g, x, y, 250, h, 0xFF000000);
-            Fx.t(g, "Настройки Atlas Nova  (ЛКМ вперёд, ПКМ назад)", x + 8, y + 6, 0xFFFFFFFF);
-            for (int i = 0; i < SET_NAMES.length; i++) {
-                int ry = y + 22 + i * 15;
-                boolean hov = mx >= x + 4 && mx < x + 246 && my >= ry && my < ry + 14;
-                g.fill(x + 4, ry, x + 246, ry + 14, hov ? 0xFF404040 : 0xFF2A2A2A);
-                Fx.t(g, SET_NAMES[i], x + 8, ry + 3, 0xFFDDDDDD);
-                String v = setVal(i);
-                Fx.t(g, v, x + 242 - Fx.w(v), ry + 3, 0xFF7FD0FF);
-            }
+            SettingsMenu.draw(g, mx, my, width, height);
         }
 
         boolean clickSettings(double mx, double my, int b) {
-            int x = sx0(), y = sy0(), h = SET_NAMES.length * 15 + 30;
-            if (mx < x || mx >= x + 250 || my < y || my >= y + h) {
-                panel = Panel.NONE;
-                return true;
-            }
-            for (int i = 0; i < SET_NAMES.length; i++) {
-                int ry = y + 22 + i * 15;
-                if (my >= ry && my < ry + 14) cycle(i, b == 1 ? -1 : 1);
-            }
+            if (!SettingsMenu.click(mx, my, b, width, height)) panel = Panel.NONE;
             return true;
         }
 
@@ -1022,7 +1013,8 @@ public final class UI {
             g.fill(x, y, x + EW, y + h, 0xF0181818);
             Fx.frame(g, x, y, EW, h, 0xFF000000);
             Fx.t(g, emNew ? "Новая метка" : "Редактирование метки", x + 6, y + 5, 0xFFFFFFFF);
-            Fx.ICONS[em.icon % Fx.ICONS.length].draw(g, x + EW - 26, y + 4, 2, 0xFF000000 | em.color);
+            if (em.pic != null) Fx.drawPic(g, em.pic, x + EW - 26, y + 3, 1);
+            else Fx.ICONS[em.icon % Fx.ICONS.length].draw(g, x + EW - 26, y + 4, 2, 0xFF000000 | em.color);
             label(g, "Координаты X  Y  Z (можно изменить)", x + 6, y + 18);
             field(g, x + 6, y + 30, 72, fX.toString(), "X", fld == 2);
             field(g, x + 84, y + 30, 72, fY.toString(), "Y", fld == 3);
@@ -1031,7 +1023,8 @@ public final class UI {
             field(g, x + 6, y + 64, EW - 12, fName.toString(), "Введи название", fld == 0);
             label(g, "Описание", x + 6, y + 86);
             field(g, x + 6, y + 96, EW - 12, fDesc.toString(), "Введи описание", fld == 1);
-            label(g, "Значок метки (клик) и цвет луча", x + 6, y + 120);
+            label(g, em.pic != null && iconIdx >= 0 && iconIdx < iconList.size() ? "Свой: " + iconList.get(iconIdx) : "Значок метки (клик) и цвет луча", x + 6, y + 120);
+            btn(g, x + EW - 62, y + 116, 56, 14, "Свой PNG", mx, my);
             for (int i = 0; i < Fx.ICONS.length; i++) {
                 int ix = x + 6 + (i % 8) * 28, iy = y + 132 + (i / 8) * 26;
                 boolean sel = em.icon == i;
@@ -1102,8 +1095,26 @@ public final class UI {
             else if (hit(mx, my, x + 162, y + 30, 72, 18)) fld = 4;
             else if (hit(mx, my, x + 6, y + 64, EW - 12, 18)) fld = 0;
             else if (hit(mx, my, x + 6, y + 96, EW - 12, 18)) fld = 1;
+            if (hit(mx, my, x + EW - 62, y + 116, 56, 14)) {
+                iconList = Data.iconFiles();
+                if (iconList.isEmpty()) {
+                    toast("Положи PNG-картинки в config/atlasnova/icons");
+                } else {
+                    iconIdx = Math.max(-1, iconIdx) + 1;
+                    if (iconIdx >= iconList.size()) {
+                        iconIdx = -1;
+                        em.pic = null;
+                    } else {
+                        em.pic = Data.loadIcon(iconList.get(iconIdx));
+                    }
+                }
+            }
             for (int i = 0; i < Fx.ICONS.length; i++) {
-                if (hit(mx, my, x + 6 + (i % 8) * 28, y + 132 + (i / 8) * 26, 26, 24)) em.icon = i;
+                if (hit(mx, my, x + 6 + (i % 8) * 28, y + 132 + (i / 8) * 26, 26, 24)) {
+                    em.icon = i;
+                    em.pic = null;
+                    iconIdx = -1;
+                }
             }
             for (int i = 0; i < PRESET.length; i++) {
                 if (hit(mx, my, x + 6 + i * 23, y + 186, 21, 12)) em.color = PRESET[i];
@@ -1325,6 +1336,7 @@ public final class UI {
         @Override
         public boolean mouseReleased(MouseButtonEvent e) {
             int b = e.button();
+            SettingsMenu.release();
             if (b == 0) lmb = false;
             if (b == 1) {
                 rmb = false;
@@ -1346,6 +1358,10 @@ public final class UI {
         public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) {
             double mx = e.x(), my = e.y();
             if (rmbPending && (Math.abs(mx - rmbX) > 3 || Math.abs(my - rmbY) > 3)) rmbPending = false;
+            if (panel == Panel.SETTINGS) {
+                SettingsMenu.drag(mx, my);
+                return true;
+            }
             if (panel != Panel.NONE) return true;
             if (pen.active()) {
                 pen.move((int) mx, (int) my);
