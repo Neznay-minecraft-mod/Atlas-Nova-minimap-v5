@@ -37,6 +37,11 @@ public final class Beacons {
     static final Matrix4f TEXTURE_MATRIX = new Matrix4f();
     static final StagedVertexBuffer STAGED = new StagedVertexBuffer(() -> "Atlas Nova beacons", RenderType.SMALL_BUFFER_SIZE);
     static volatile List<float[]> quads = List.of();
+    /** Тот же конвейер, но без проверки глубины — для картинок, видимых сквозь стены. */
+    static final RenderPipeline PIPE2 = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
+            .withLocation(net.minecraft.resources.Identifier.fromNamespaceAndPath("jmlite", "pipeline/beacons_through"))
+            .withDepthStencilState(Optional.empty())
+            .build());
     public static volatile int renders, lastCount;
     /** Свой конвейер как в документации Fabric 26.2 (QUADS + прозрачность), но с проверкой глубины: за блоками не видно. */
     static final RenderPipeline PIPE = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
@@ -76,7 +81,7 @@ public final class Beacons {
     static final double FAR = 96;
 
     /** Все фигуры для текущего кадра. Дальние метки не исчезают: их луч и картинка переносятся ближе к камере и уменьшаются. */
-    static List<float[]> build(Vec3 cam) {
+    static List<float[]> build(Vec3 cam, List<float[]> top) {
         Minecraft mc = Minecraft.getInstance();
         ArrayList<float[]> out = new ArrayList<>();
         if (mc.level == null || mc.player == null) return out;
@@ -94,7 +99,7 @@ public final class Beacons {
                     float wo = 0.3f * Math.max(1f, k * 0.6f) * f, wi = 0.12f * Math.max(1f, k * 0.6f) * f;
                     box(out, bx - wo, by, bz - wo, bx + wo, by + 320f, bz + wo, r, g, b, 0.28f);
                     box(out, bx - wi, by, bz - wi, bx + wi, by + 320f, bz + wi, Math.min(1f, r * 0.5f + 0.5f), Math.min(1f, g * 0.5f + 0.5f), Math.min(1f, b * 0.5f + 0.5f), 0.85f);
-                    icon(out, m, cam, r, g, b, bx, by, bz, 0.22f * k * f);
+                    icon(Cfg.iconThrough ? top : out, m, cam, r, g, b, bx, by, bz, 0.22f * k * f * (Cfg.iconSize / 100f));
                 }
             }
             Data.Path3 p = Data.path;
@@ -124,7 +129,6 @@ public final class Beacons {
 
     /** Картинка метки (пиксель-арт) у луча, всегда лицом к камере. u — размер одного пикселя картинки в блоках. */
     static void icon(List<float[]> o, Data.Marker m, Vec3 cam, float r, float g, float b, float bx, float by, float bz, float u) {
-        Fx.Pat pat = Fx.ICONS[m.icon % Fx.ICONS.length];
         double dx = cam.x - bx, dz = cam.z - bz;
         double dl = Math.sqrt(dx * dx + dz * dz);
         if (dl < 0.001) {
@@ -135,6 +139,27 @@ public final class Beacons {
         dx /= dl;
         dz /= dl;
         float rx = (float) dz, rz = (float) -dx;
+        if (m.pic != null) {
+            float up = u * 0.5f;
+            float ycp = by + 2.2f * Math.max(1f, u / 0.22f) + up * 8f;
+            for (int row = 0; row < 16; row++) {
+                int i = 0;
+                while (i < 16) {
+                    int c = m.pic[row * 16 + i];
+                    if ((c >>> 24) < 40) {
+                        i++;
+                        continue;
+                    }
+                    int k = i;
+                    while (k < 16 && m.pic[row * 16 + k] == c) k++;
+                    float xa = (i - 8f) * up, xb = (k - 8f) * up, yt = ycp + (8f - row) * up, yb = yt - up;
+                    flat(o, new float[] {bx + rx * xa, yt, bz + rz * xa, bx + rx * xb, yt, bz + rz * xb, bx + rx * xb, yb, bz + rz * xb, bx + rx * xa, yb, bz + rz * xa}, ((c >> 16) & 255) / 255f, ((c >> 8) & 255) / 255f, (c & 255) / 255f, ((c >>> 24) & 255) / 255f);
+                    i = k;
+                }
+            }
+            return;
+        }
+        Fx.Pat pat = Fx.ICONS[m.icon % Fx.ICONS.length];
         float yc = by + 2.2f * Math.max(1f, u / 0.22f) + u * pat.h / 2f;
         for (int[] run : pat.runs) {
             float xa = (run[1] - pat.w / 2f) * u, xb = (run[1] + run[2] - pat.w / 2f) * u;
@@ -154,18 +179,8 @@ public final class Beacons {
     }
 
     // ---------- рисование ----------
-    static void render(LevelRenderContext context) {
-        renders++;
-        Vec3 cam = context.levelState().cameraRenderState.pos;
-        List<float[]> q = build(cam);
-        lastCount = q.size();
-        if (q.isEmpty()) return;
-        RenderPipeline pipeline = PIPE;
-        VertexFormat fb = pipeline.getVertexFormatBinding(0);
-        if (fb == null) return;
-        PrimitiveTopology prim = pipeline.getPrimitiveTopology();
+    static StagedVertexBuffer.Draw fill(VertexFormat fb, PrimitiveTopology prim, List<float[]> q, PoseStack ms, Vec3 cam) {
         StagedVertexBuffer.Draw draw = STAGED.appendDraw(fb, prim, prim == PrimitiveTopology.QUADS ? RenderSystem.getProjectionType().vertexSorting() : null);
-        PoseStack ms = context.poseStack();
         ms.pushPose();
         ms.translate(-cam.x, -cam.y, -cam.z);
         VertexConsumer vb = STAGED.getVertexBuilder(draw);
@@ -174,9 +189,32 @@ public final class Beacons {
             for (int k = 0; k < 4; k++) vb.addVertex(pm, f[k * 3], f[k * 3 + 1], f[k * 3 + 2]).setColor(f[12], f[13], f[14], f[15]);
         }
         ms.popPose();
+        return draw;
+    }
+
+    static void render(LevelRenderContext context) {
+        renders++;
+        Vec3 cam = context.levelState().cameraRenderState.pos;
+        List<float[]> top = new ArrayList<>();
+        List<float[]> q = build(cam, top);
+        lastCount = q.size() + top.size();
+        if (q.isEmpty() && top.isEmpty()) return;
+        VertexFormat fb = PIPE.getVertexFormatBinding(0);
+        if (fb == null) return;
+        PrimitiveTopology prim = PIPE.getPrimitiveTopology();
+        PoseStack ms = context.poseStack();
+        StagedVertexBuffer.Draw d1 = q.isEmpty() ? null : fill(fb, prim, q, ms, cam);
+        StagedVertexBuffer.Draw d2 = top.isEmpty() ? null : fill(fb, prim, top, ms, cam);
         STAGED.upload();
-        StagedVertexBuffer.ExecuteInfo info = STAGED.getExecuteInfo(draw);
-        if (info != null) drawCall(Minecraft.getInstance(), info, pipeline);
+        Minecraft mc = Minecraft.getInstance();
+        if (d1 != null) {
+            StagedVertexBuffer.ExecuteInfo i1 = STAGED.getExecuteInfo(d1);
+            if (i1 != null) drawCall(mc, i1, PIPE);
+        }
+        if (d2 != null) {
+            StagedVertexBuffer.ExecuteInfo i2 = STAGED.getExecuteInfo(d2);
+            if (i2 != null) drawCall(mc, i2, PIPE2);
+        }
         STAGED.endFrame();
     }
 
