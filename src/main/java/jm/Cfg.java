@@ -24,7 +24,8 @@ public final class Cfg {
 
     public static final int[] MOBMAX = {0, 4, 8, 16, 32};
     public static final int[] MOBSIZE = {6, 8, 10, 12, 14};
-    public static int mobMax = 2, mobSize = 1;
+    public static int mobMax = 2, mobSize = 1, iconSize = 100;
+    public static boolean iconThrough = false;
     public static int type = 0, shape = 0, corner = 1, size = 1, zoom = 0, quality = 1, radius = 1;
     public static boolean mini = true, mobs = true, markers = true, beacons = true, scan = true, coords = true, labels = true;
 
@@ -45,6 +46,8 @@ public final class Cfg {
             radius = gi(p, "radius", radius, 2);
             mobMax = gi(p, "mobmax", mobMax, 4);
             mobSize = gi(p, "mobsize", mobSize, 4);
+            iconSize = Math.max(50, Math.min(300, gi(p, "iconsize", 100, 1000)));
+            iconThrough = gb(p, "iconthrough", iconThrough);
             mini = gb(p, "mini", mini);
             mobs = gb(p, "mobs", mobs);
             markers = gb(p, "markers", markers);
@@ -70,6 +73,8 @@ public final class Cfg {
             p.setProperty("radius", "" + radius);
             p.setProperty("mobmax", "" + mobMax);
             p.setProperty("mobsize", "" + mobSize);
+            p.setProperty("iconsize", "" + iconSize);
+            p.setProperty("iconthrough", "" + iconThrough);
             p.setProperty("mini", "" + mini);
             p.setProperty("mobs", "" + mobs);
             p.setProperty("markers", "" + markers);
