@@ -132,7 +132,7 @@ public final class UI {
     }
 
     // ---------- гладкие линейные иконки кнопок (рисуются в высоком разрешении, как в JourneyMap) ----------
-    static final Fx.MapTex[] ICONTEX = new Fx.MapTex[13];
+    static final Fx.MapTex[] ICONTEX = new Fx.MapTex[14];
 
     static Fx.MapTex icon(int i) {
         if (ICONTEX[i] == null) {
@@ -222,6 +222,14 @@ public final class UI {
                 g.drawLine(6, 32, 18, 32);
                 g.drawLine(46, 32, 58, 32);
                 g.fillOval(28, 28, 8, 8);
+                break;
+            case 13: // менеджер меток
+                g.drawLine(24, 16, 54, 16);
+                g.drawLine(24, 32, 54, 32);
+                g.drawLine(24, 48, 54, 48);
+                g.fillOval(10, 12, 8, 8);
+                g.fillOval(10, 28, 8, 8);
+                g.fillOval(10, 44, 8, 8);
                 break;
             default: // убрать
                 g.drawLine(10, 16, 54, 16);
@@ -385,15 +393,15 @@ public final class UI {
     static final String[] TIPS = {
         "Настройки", "Тип карты", "Метка (клик по карте / Enter)", "Карандаш", "Ластик", "Линейка (расстояние)",
         "Путь стрелками (клик по цели/метке)", "Призрак: лететь по миру (100x100, вверх/вниз по 15)", "3D (ЛКМ+ПКМ и вниз)", "Скриншоты F2",
-        "Форма миникарты", "К игроку", "Убрать путь и линейку"
+        "Форма миникарты", "К игроку", "Убрать путь и линейку", "Менеджер меток"
     };
-    static final int NBTN = 13;
+    static final int NBTN = 14;
     static final int[] PRESET = {0xFFFF3030, 0xFFFF9020, 0xFFFFE030, 0xFF40D040, 0xFF30C0FF, 0xFF4060FF, 0xFFB050FF, 0xFFFFFFFF, 0xFF000000, 0xFF8B5A2B};
 
     public static final class MapScreen extends Screen {
         enum Tool {NONE, PIN, PEN, ERASE, MEASURE, PATH}
 
-        enum Panel {NONE, SETTINGS, MARKER, GALLERY, VIEWER}
+        enum Panel {NONE, SETTINGS, MARKER, GALLERY, VIEWER, MANAGER}
 
         Tool tool = Tool.NONE;
         Panel panel = Panel.NONE;
@@ -559,6 +567,7 @@ public final class UI {
                 case 8: return d3();
                 case 0: return panel == Panel.SETTINGS;
                 case 9: return panel == Panel.GALLERY;
+                case 13: return panel == Panel.MANAGER;
                 default: return false;
             }
         }
@@ -606,6 +615,10 @@ public final class UI {
                     Data.path = null;
                     mState = 0;
                     toast("Путь и линейка убраны");
+                    break;
+                case 13:
+                    MarkerManager.open();
+                    panel = panel == Panel.MANAGER ? Panel.NONE : Panel.MANAGER;
                     break;
                 default: break;
             }
@@ -729,6 +742,7 @@ public final class UI {
             drawStatus(g, mx, my, mc);
             if (panel == Panel.SETTINGS) drawSettings(g, mx, my);
             else if (panel == Panel.MARKER) drawEditor(g, mx, my);
+            else if (panel == Panel.MANAGER) MarkerManager.draw(g, mx, my, width, height);
             else if (panel == Panel.GALLERY) drawGallery(g, mx, my);
             else if (panel == Panel.VIEWER) drawViewer(g);
             if (panel == Panel.NONE && hoverM != null) drawMarkerTip(g, mx, my, hoverM);
@@ -1240,6 +1254,10 @@ public final class UI {
                 panel = Panel.GALLERY;
                 return true;
             }
+            if (panel == Panel.MANAGER) {
+                if (!MarkerManager.click(mx, my, b, width, height)) panel = Panel.NONE;
+                return true;
+            }
             if (panel == Panel.GALLERY) return clickGallery(mx, my, b);
             if (panel == Panel.MARKER) return clickMarker(mx, my, b);
             if (panel == Panel.SETTINGS) return clickSettings(mx, my, b);
@@ -1399,6 +1417,10 @@ public final class UI {
 
         @Override
         public boolean mouseScrolled(double x, double y, double sx, double sy) {
+            if (panel == Panel.MANAGER) {
+                MarkerManager.scroll(sy);
+                return true;
+            }
             if (panel == Panel.GALLERY) {
                 int pp = perPage();
                 int pages = Math.max(1, (gnames.size() + pp - 1) / pp);
@@ -1423,6 +1445,9 @@ public final class UI {
             int k = e.key();
             if (k == 256) {
                 if (panel == Panel.VIEWER) panel = Panel.GALLERY;
+                else if (panel == Panel.MANAGER) {
+                    if (!MarkerManager.escape()) panel = Panel.NONE;
+                }
                 else if (panel == Panel.MARKER) cancelEditor();
                 else if (panel != Panel.NONE) panel = Panel.NONE;
                 else if (tool != Tool.NONE) setTool(Tool.NONE);
